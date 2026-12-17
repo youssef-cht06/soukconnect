@@ -1,95 +1,77 @@
-"""Le panier : ce que le client s'apprête à commander."""
-
-from __future__ import annotations
-
 from decimal import Decimal
 
-from soukconnect.client import Client
-from soukconnect.exceptions import StockInsuffisant
-from soukconnect.produit import Produit, verifier_quantite
+import pytest
+
+from soukconnect.exceptions import QuantiteInvalide, StockInsuffisant
+from soukconnect.panier import Panier
 
 
-class LignePanier:
-    """Un produit et sa quantité dans le panier."""
-
-    def __init__(self, produit: Produit, quantite: int):
-        verifier_quantite(quantite)
-        self.produit = produit
-        self.quantite = quantite
-
-    def sous_total(self) -> Decimal:
-        return self.produit.prix * self.quantite
-
-    def __repr__(self) -> str:
-        return f"LignePanier({self.produit.sku!r}, quantite={self.quantite})"
+def test_un_panier_neuf_est_vide(youssef):
+    panier = Panier(youssef)
+    assert panier.est_vide()
+    assert panier.sous_total() == Decimal("0")
 
 
-class Panier:
-    """Le panier d'un client.
+def test_ajouter_un_produit(youssef, huile):
+    panier = Panier(youssef)
+    panier.ajouter(huile, 2)
+    assert panier.nombre_articles() == 2
+    assert panier.sous_total() == Decimal("299.80")
 
-    Le panier vérifie la disponibilité mais ne réserve pas le stock :
-    la réservation a lieu quand la commande est passée.
-    """
 
-    def __init__(self, client: Client):
-        self._client = client
-        self._lignes: dict[str, LignePanier] = {}  # clé : SKU du produit
+def test_ajouter_deux_fois_le_meme_produit_cumule_la_quantite(youssef, huile):
+    panier = Panier(youssef)
+    panier.ajouter(huile, 1)
+    panier.ajouter(huile, 2)
+    assert len(panier.lignes) == 1
+    assert panier.quantite_de(huile) == 3
 
-    @property
-    def client(self) -> Client:
-        return self._client
 
-    @property
-    def lignes(self) -> tuple[LignePanier, ...]:
-        return tuple(self._lignes.values())
+def test_on_ne_peut_pas_depasser_le_stock(youssef, tajine):
+    panier = Panier(youssef)
+    panier.ajouter(tajine, 4)
+    with pytest.raises(StockInsuffisant):
+        panier.ajouter(tajine, 2)  # 6 > 5
+    assert panier.quantite_de(tajine) == 4
 
-    def quantite_de(self, produit: Produit) -> int:
-        """Quantité de ce produit dans le panier (0 s'il n'y est pas)."""
-        ligne = self._lignes.get(produit.sku)
-        return ligne.quantite if ligne is not None else 0
 
-    def ajouter(self, produit: Produit, quantite: int = 1) -> None:
-        """Ajoute ou cumule ; lève StockInsuffisant si le total dépasse le stock."""
-        verifier_quantite(quantite)
-        nouvelle_quantite = self.quantite_de(produit) + quantite
-        if nouvelle_quantite > produit.stock:
-            raise StockInsuffisant(produit.sku, nouvelle_quantite, produit.stock)
-        if produit.sku in self._lignes:
-            self._lignes[produit.sku].quantite = nouvelle_quantite
-        else:
-            self._lignes[produit.sku] = LignePanier(produit, nouvelle_quantite)
+def test_une_quantite_nulle_est_refusee(youssef, huile):
+    with pytest.raises(QuantiteInvalide):
+        Panier(youssef).ajouter(huile, 0)
 
-    def retirer(self, produit: Produit, quantite: int | None = None) -> None:
-        """Retire une quantité, ou toute la ligne si quantite vaut None ; KeyError si absent."""
-        if produit.sku not in self._lignes:
-            raise KeyError(f"Produit absent du panier : {produit.sku!r}")
-        if quantite is None:
-            del self._lignes[produit.sku]
-            return
-        verifier_quantite(quantite)
-        ligne = self._lignes[produit.sku]
-        if quantite >= ligne.quantite:
-            del self._lignes[produit.sku]
-        else:
-            ligne.quantite -= quantite
 
-    def changer_quantite(self, produit: Produit, quantite: int) -> None:
-        verifier_quantite(quantite)
-        if quantite > produit.stock:
-            raise StockInsuffisant(produit.sku, quantite, produit.stock)
-        if produit.sku in self._lignes:
-            self._lignes[produit.sku].quantite = quantite
-        else:
-            self._lignes[produit.sku] = LignePanier(produit, quantite)
+def test_le_panier_ne_reserve_pas_le_stock(youssef, huile):
+    stock_initial = huile.stock
+    panier = Panier(youssef)
+    panier.ajouter(huile, 4)
+    assert huile.stock == stock_initial
 
-    def nombre_articles(self) -> int:
-        return sum(ligne.quantite for ligne in self._lignes.values())
 
-    def sous_total(self) -> Decimal:
-        return sum((ligne.sous_total() for ligne in self._lignes.values()), Decimal("0"))
+def test_retirer_une_partie_puis_tout(youssef, huile):
+    panier = Panier(youssef)
+    panier.ajouter(huile, 3)
+    panier.retirer(huile, 1)
+    assert panier.quantite_de(huile) == 2
+    panier.retirer(huile)
+    assert panier.est_vide()
 
-    def est_vide(self) -> bool:
-        return len(self._lignes) == 0
 
-    def vider(self) -> None:
-        self._lignes.clear()
+def test_retirer_un_produit_absent_leve_une_erreur(youssef, huile):
+    with pytest.raises(KeyError):
+        Panier(youssef).retirer(huile)
+
+
+def test_changer_la_quantite(youssef, tajine):
+    panier = Panier(youssef)
+    panier.ajouter(tajine, 1)
+    panier.changer_quantite(tajine, 4)
+    assert panier.quantite_de(tajine) == 4
+    with pytest.raises(StockInsuffisant):
+        panier.changer_quantite(tajine, 6)
+
+
+def test_sous_total_de_plusieurs_lignes(youssef, huile, tajine):
+    panier = Panier(youssef)
+    panier.ajouter(huile, 2)  # 299,80
+    panier.ajouter(tajine, 1)  # 220,00
+    assert panier.sous_total() == Decimal("519.80")
