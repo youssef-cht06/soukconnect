@@ -5,7 +5,6 @@ from __future__ import annotations
 from decimal import Decimal
 
 from soukconnect.client import Client
-from soukconnect.exceptions import StockInsuffisant
 from soukconnect.produit import Produit, verifier_quantite
 
 
@@ -49,11 +48,10 @@ class Panier:
         return ligne.quantite if ligne is not None else 0
 
     def ajouter(self, produit: Produit, quantite: int = 1) -> None:
-        """Ajoute ou cumule ; lève StockInsuffisant si le total dépasse le stock."""
+        """Ajoute ou cumule ; lève StockInsuffisant si le total dépasse la disponibilité."""
         verifier_quantite(quantite)
         nouvelle_quantite = self.quantite_de(produit) + quantite
-        if nouvelle_quantite > produit.stock:
-            raise StockInsuffisant(produit.sku, nouvelle_quantite, produit.stock)
+        produit.verifier_disponibilite(nouvelle_quantite)
         if produit.sku in self._lignes:
             self._lignes[produit.sku].quantite = nouvelle_quantite
         else:
@@ -75,8 +73,7 @@ class Panier:
 
     def changer_quantite(self, produit: Produit, quantite: int) -> None:
         verifier_quantite(quantite)
-        if quantite > produit.stock:
-            raise StockInsuffisant(produit.sku, quantite, produit.stock)
+        produit.verifier_disponibilite(quantite)
         if produit.sku in self._lignes:
             self._lignes[produit.sku].quantite = quantite
         else:

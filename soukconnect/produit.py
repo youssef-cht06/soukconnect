@@ -167,3 +167,51 @@ class ProduitEnStock(Produit):
             f"ProduitEnStock(sku={self.sku!r}, nom={self.nom!r}, "
             f"prix=Decimal('{self.prix}'), stock={self._stock})"
         )
+
+
+class ProduitSurMesure(Produit):
+    """Produit fabriqué à la commande (ex. tapis sur mesure)."""
+
+    def __init__(
+        self,
+        sku: str,
+        nom: str,
+        prix: Decimal,
+        delai_fabrication_jours: int,
+        poids_kg: Decimal,
+        cooperative: Cooperative | None = None,
+    ):
+        super().__init__(sku, nom, prix, cooperative)
+        if isinstance(delai_fabrication_jours, bool) or delai_fabrication_jours < 1:
+            raise ValueError("Le délai de fabrication doit être d'au moins 1 jour")
+        if poids_kg <= 0:
+            raise ValueError("Le poids d'un produit sur mesure doit être strictement positif")
+        self._delai_fabrication_jours = delai_fabrication_jours
+        self._poids_kg = poids_kg
+
+    @property
+    def poids_kg(self) -> Decimal:
+        return self._poids_kg
+
+    def delai_livraison_jours(self) -> int:
+        return self._delai_fabrication_jours + DELAI_EXPEDITION_JOURS
+
+
+class ProduitNumerique(Produit):
+    """Produit numérique sans expédition physique (ex. atelier en ligne)."""
+
+    def __init__(
+        self,
+        sku: str,
+        nom: str,
+        prix: Decimal,
+        cooperative: Cooperative | None = None,
+    ):
+        super().__init__(sku, nom, prix, cooperative)
+
+    @property
+    def poids_kg(self) -> Decimal:
+        return Decimal("0")
+
+    def delai_livraison_jours(self) -> int:
+        return 0
