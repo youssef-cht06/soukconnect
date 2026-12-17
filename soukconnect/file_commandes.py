@@ -1,11 +1,71 @@
-"""File métier des commandes payées à préparer (FIFO)."""
+"""Files (FIFO) et file métier des commandes payées à préparer."""
 
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterator
+from typing import TypeVar
 
 from soukconnect.commande import Commande, StatutCommande
-from soukconnect.pile import FileVide
+
+T = TypeVar("T")
+
+
+class FileVide(Exception):
+    """On a demandé le premier élément d'une file vide."""
+
+
+class _Noeud:
+    __slots__ = ("suivant", "valeur")
+
+    def __init__(self, valeur: T):
+        self.valeur = valeur
+        self.suivant: _Noeud | None = None
+
+
+class FileChainee:
+    """File écrite à la main avec une liste chaînée : enfiler et défiler en O(1)."""
+
+    def __init__(self) -> None:
+        self._tete: _Noeud | None = None
+        self._queue: _Noeud | None = None
+        self._taille = 0
+
+    def enfiler(self, valeur: T) -> None:
+        noeud = _Noeud(valeur)
+        if self._queue is None:
+            self._tete = noeud
+        else:
+            self._queue.suivant = noeud
+        self._queue = noeud
+        self._taille += 1
+
+    def defiler(self) -> T:
+        if self._tete is None:
+            raise FileVide("La file est vide")
+        noeud = self._tete
+        self._tete = noeud.suivant
+        if self._tete is None:
+            self._queue = None
+        self._taille -= 1
+        return noeud.valeur
+
+    def tete(self) -> T:
+        if self._tete is None:
+            raise FileVide("La file est vide")
+        return self._tete.valeur
+
+    def est_vide(self) -> bool:
+        return self._taille == 0
+
+    def __len__(self) -> int:
+        return self._taille
+
+    def __iter__(self) -> Iterator[T]:
+        noeud = self._tete
+        while noeud is not None:
+            yield noeud.valeur
+            noeud = noeud.suivant
 
 
 class FileCommandes:
